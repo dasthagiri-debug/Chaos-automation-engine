@@ -1,0 +1,14 @@
+{
+  "name": "ew-simulive-load",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "Realistic Simulive attendee load test (EasyWebinar new room)",
+  "scripts": {
+    "start": "node scripts/load-simulive/attendee-swarm.js",
+    "summary": "node scripts/load-simulive/summarize.js"
+  },
+  "dependencies": {
+    "@playwright/test": "1.60.0"
+  }
+}

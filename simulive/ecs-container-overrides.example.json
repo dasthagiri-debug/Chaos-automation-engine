@@ -1,0 +1,15 @@
+{
+  "containerOverrides": [
+    {
+      "name": "ew-playwright-chaos",
+      "environment": [
+        { "name": "CONTAINER_ID", "value": "1" },
+        { "name": "BOT_COUNT",    "value": "25" },
+        { "name": "BASE_URL",     "value": "https://<subdomain>.easywebinar.live/event-registration-<n>" },
+        { "name": "OFFER_URL",    "value": "<part of the offer link, e.g. google.com>" },
+        { "name": "RUN_TAG",      "value": "<same for all tasks, e.g. 1912a>" },
+        { "name": "DURATION_MIN", "value": "75" }
+      ]
+    }
+  ]
+}

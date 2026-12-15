@@ -1,0 +1,98 @@
+name: ECS Simulive Swarm Deploy
+
+# Simulive (automated webinar, new room) attendee swarm. Separate from the live-room
+# chaos workflow: own folder (simulive/), own image tag, own task definition family.
+# See simulive/README.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Registration page URL (e.g. https://<sub>.easywebinar.live/event-registration-<n>)'
+        required: true
+        type: string
+      run_tag:
+        description: 'Run tag, unique per run (makes attendee emails unique), e.g. 1912a'
+        required: true
+        type: string
+      offer_url:
+        description: 'Part of the offer link to check the redirect (empty = skip)'
+        required: false
+        default: ''
+        type: string
+      total_tasks:
+        description: 'Number of ECS tasks (workers)'
+        required: false
+        default: '8'
+        type: string
+      bot_count:
+        description: 'Attendees per task'
+        required: false
+        default: '25'
+        type: string
+      duration_min:
+        description: 'Safety cap in minutes (session length + ~15)'
+        required: false
+        default: '75'
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::286882951540:role/GitHubActionsOIDCRole
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # Own tag, so the live-room image (:latest) is never overwritten.
+      - name: Build and Push Simulive Image
+        run: |
+          ECR_REGISTRY="$(aws sts get-caller-identity --query 'Account' --output text).dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com"
+          IMAGE_URI="$ECR_REGISTRY/${{ secrets.ECR_REPOSITORY }}:simulive-latest"
+          echo "Image URI: $IMAGE_URI"
+          docker build --no-cache -t "$IMAGE_URI" -f ./simulive/Dockerfile ./simulive
+          docker push "$IMAGE_URI"
+
+      # Needs a task definition whose container image is :simulive-latest
+      # (copy of the chaos task definition, same container name, 4 vCPU / 16 GB).
+      - name: Run ECS Standalone Tasks
+        run: |
+          for i in $(seq 1 ${{ github.event.inputs.total_tasks }}); do
+            echo "Launching task $i with CONTAINER_ID=$i ..."
+            aws ecs run-task \
+              --cluster ${{ secrets.ECS_CLUSTER }} \
+              --launch-type FARGATE \
+              --network-configuration "awsvpcConfiguration={subnets=[${{ secrets.ECS_SUBNET }}],securityGroups=[${{ secrets.ECS_SECURITY_GROUP }}],assignPublicIp=ENABLED}" \
+              --task-definition ${{ secrets.ECS_TASK_FAMILY_SIMULIVE }} \
+              --count 1 \
+              --overrides "{
+                \"containerOverrides\": [
+                  {
+                    \"name\": \"ew-playwright-chaos\",
+                    \"environment\": [
+                      { \"name\": \"CONTAINER_ID\", \"value\": \"$i\" },
+                      { \"name\": \"BOT_COUNT\",    \"value\": \"${{ github.event.inputs.bot_count }}\" },
+                      { \"name\": \"BASE_URL\",     \"value\": \"${{ github.event.inputs.base_url }}\" },
+                      { \"name\": \"RUN_TAG\",      \"value\": \"${{ github.event.inputs.run_tag }}\" },
+                      { \"name\": \"OFFER_URL\",    \"value\": \"${{ github.event.inputs.offer_url }}\" },
+                      { \"name\": \"DURATION_MIN\", \"value\": \"${{ github.event.inputs.duration_min }}\" }
+                    ]
+                  }
+                ]
+              }"
+            echo "Task $i submitted."
+            sleep 15
+          done
